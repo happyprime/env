@@ -553,6 +553,15 @@ and `WP_PLUGIN_URL` from the right URL. No mu-plugin is involved. The image also
 sets `$_SERVER['HTTPS']` from `X-Forwarded-Proto` on its own, so terminating TLS
 at Traefik needs no handling at all.
 
+**Except what the image defines first.** That eval runs *after* the image's own
+defines, and PHP keeps a constant's first definition — so a `config` entry for
+one of those would be discarded, with a redefinition warning on every request to
+show for it. `WP_DEBUG`, `DB_CHARSET`, `DB_COLLATE`, and the eight keys and salts
+are passed as the `WORDPRESS_*` variables the image reads them from instead,
+which puts the value where the image expects it. The four database connection
+constants are not: `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `DB_HOST` are the
+environment's own, and `config` can't repoint them.
+
 ## Certificates
 
 One certificate serves every project on the machine. It lives in
