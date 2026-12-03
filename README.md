@@ -560,7 +560,7 @@ show for it. `WP_DEBUG`, `DB_CHARSET`, `DB_COLLATE`, and the eight keys and salt
 are passed as the `WORDPRESS_*` variables the image reads them from instead,
 which puts the value where the image expects it. The four database connection
 constants are not: `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `DB_HOST` are the
-environment's own, and `config` can't repoint them.
+environment's own. A `config` entry for one is discarded, with the same warning.
 
 ## Certificates
 
