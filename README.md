@@ -1,8 +1,8 @@
-# happy-env
+# Happy Prime Environment
 
-Shared local development for WordPress projects. A project opts in with one
-small file and gets a trusted-HTTPS site — no per-project proxy, certificate,
-database, port, or `/etc/hosts` work.
+`@happyprime/env` is a shared local development for WordPress projects.
+
+Every project shares one proxy, one database server, one inbox, and one certificate.
 
 ```
 *.example.dev  ──►  127.0.0.2  ──►  Traefik  ──►  your site container
@@ -11,14 +11,7 @@ database, port, or `/etc/hosts` work.
                                     one Mailpit ──┘  (one inbox for all of them)
 ```
 
-Every project shares one proxy, one database server, one inbox, and one
-certificate.
-Adding a project costs a config file and a schema — not another MySQL container,
-another core download, and another port to keep out of everything else's way.
-
-This suits *sites*. Plugin and theme repos are usually better served by wp-env,
-which does multi-version testing and PHPUnit scaffolding that this deliberately
-doesn't.
+This suits *sites*. Plugin and theme repos are usually better served by `@wordpress/env`, which provides multi-version testing and PHPUnit scaffolding that this deliberately doesn't.
 
 ## Requirements
 
@@ -164,12 +157,12 @@ proxy has to answer for every domain in it, so name the rest as `aliases`:
 
 ```json
 {
-	"host": "bedsbirdclub.example.dev",
-	"aliases": [ "bnhs.example.dev" ],
+	"host": "clientsite.example.dev",
+	"aliases": [ "subsite.example.dev" ],
 	"config": {
 		"MULTISITE": true,
 		"SUBDOMAIN_INSTALL": true,
-		"DOMAIN_CURRENT_SITE": "bedsbirdclub.example.dev",
+		"DOMAIN_CURRENT_SITE": "clientsite.example.dev",
 		"PATH_CURRENT_SITE": "/",
 		"SITE_ID_CURRENT_SITE": 1
 	}
