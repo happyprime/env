@@ -122,7 +122,10 @@ function composeArgs( site ) {
  * @return {Object|Promise<number>} Captured result, or an exit code.
  */
 function wp( site, args, quiet = false ) {
-	const full = [ ...composeArgs( site ), 'run', '--rm', '-T', 'cli', 'wp', ...args ];
+	// Straight to wp, past the image's entrypoint. That script asks `wp help`
+	// whether its first argument is a wp-cli command, and answering loads
+	// WordPress and every active plugin before the real command starts.
+	const full = [ ...composeArgs( site ), 'run', '--rm', '-T', '--entrypoint', 'wp', 'cli', ...args ];
 	return quiet ? capture( 'docker', full ) : run( 'docker', full );
 }
 
