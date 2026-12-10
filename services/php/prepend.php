@@ -25,58 +25,33 @@ if ( $hp_env_config ) {
 }
 unset( $hp_env_config );
 
-/**
- * Points PHPMailer at Mailpit's SMTP listener.
- *
- * Hooked last so that a site which configures its own SMTP transport still has
- * its mail caught rather than delivered from a development machine.
- *
- * @param PHPMailer\PHPMailer\PHPMailer $phpmailer Mailer about to send.
- */
-function hp_env_mailpit( $phpmailer ) {
-	$phpmailer->isSMTP();
-	$phpmailer->Host     = 'hp-mailpit';
-	$phpmailer->Port     = 1025;
-	$phpmailer->SMTPAuth = false;
-
-	// Opportunistic TLS has nothing to protect on a container network, and
-	// Mailpit's certificate is not one this container would trust anyway.
-	$phpmailer->SMTPAutoTLS = false;
-	$phpmailer->SMTPSecure  = '';
-}
+// The mail catcher, shared with the mu-plugin that sites on the image's core
+// load. See services/mailpit/mail.php.
+require_once '/usr/local/etc/php/hp-env-mail.php';
 
 /**
- * Reads Postmark's settings as disabled, so it never replaces wp_mail().
+ * Defines core's wp_mail() on the first filter wp-settings.php applies.
  *
- * Postmark defines its own wp_mail(), which posts to Postmark's API and never
- * reaches PHPMailer, whenever its stored settings are enabled, as they are in a
- * copy of a production database. Read as disabled, core's wp_mail() stays and
- * the message reaches Mailpit like any other. The stored value is untouched.
+ * That is just after plugin.php loads and before any mu-plugin or plugin does,
+ * so no plugin's wp_mail() gets in first. Debug mode is left as it was.
  *
- * @param mixed $settings The `postmark_settings` option, a JSON string.
- * @return mixed The same settings with `enabled` off.
+ * @param bool $enabled Passed through untouched.
+ * @return bool
  */
-function hp_env_postmark_off( $settings ) {
-	$decoded = is_string( $settings ) ? json_decode( $settings, true ) : null;
+function hp_env_define_core_wp_mail_early( $enabled ) {
+	hp_env_define_core_wp_mail();
 
-	if ( ! is_array( $decoded ) ) {
-		return $settings;
-	}
-
-	$decoded['enabled'] = 0;
-
-	// Postmark decodes the option itself, so it has to stay a string.
-	return wp_json_encode( $decoded );
+	return $enabled;
 }
 
 // add_action() doesn't exist yet. wp-includes/plugin.php feeds whatever is
 // already in $wp_filter through WP_Hook::build_preinitialized_hooks(), so a
 // hook in this shape fires like any other.
-$GLOBALS['wp_filter']['phpmailer_init'][ PHP_INT_MAX ]['hp_env_mailpit'] = array(
-	'function'      => 'hp_env_mailpit',
+$GLOBALS['wp_filter']['enable_wp_debug_mode_checks'][ PHP_INT_MIN ]['hp_env_define_core_wp_mail_early'] = array(
+	'function'      => 'hp_env_define_core_wp_mail_early',
 	'accepted_args' => 1,
 );
-$GLOBALS['wp_filter']['option_postmark_settings'][ PHP_INT_MAX ]['hp_env_postmark_off'] = array(
-	'function'      => 'hp_env_postmark_off',
+$GLOBALS['wp_filter']['phpmailer_init'][ PHP_INT_MAX ]['hp_env_mailpit'] = array(
+	'function'      => 'hp_env_mailpit',
 	'accepted_args' => 1,
 );

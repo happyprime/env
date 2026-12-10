@@ -287,9 +287,9 @@ create it — it's gitignored — so there's something to mount over.
 Because the image's `wp-config.php` never runs and no mu-plugin can be added,
 three things arrive through PHP's `auto_prepend_file` instead, from
 `services/php/prepend.php`: `$_SERVER['HTTPS']` is set from
-`X-Forwarded-Proto`, `config` constants are defined, and mail is pointed at
-Mailpit, Postmark's included (see [How it works](#how-it-works)), by seeding
-`$wp_filter` before `plugin.php` loads. `config` runs
+`X-Forwarded-Proto`, `config` constants are defined, and mail is caught as
+described under [How it works](#how-it-works), by seeding `$wp_filter` before
+`plugin.php` loads. `config` runs
 *before* `wp-config.php`, so its constants win; a `wp-config.php` that then
 defines the same constant unconditionally logs a PHP warning. Prefer a swapped
 env file for anything the checkout's own config also sets.
@@ -529,21 +529,23 @@ way one MariaDB holds every project's database. Sites reach its SMTP listener as
 points PHPMailer at it — hooked last, so a site configuring its own SMTP
 transport still has its mail caught rather than delivered from your laptop.
 
-That catches whatever reaches PHPMailer's SMTP transport: core's `wp_mail()`,
-and plugins that only configure PHPMailer. A plugin that sends through its
-provider's API skips that transport, usually by defining its own `wp_mail()`.
-Its settings decide whether it does, so a fresh install is safe and a copy of
-production's database is not.
+Mail plugins that send through a provider's API get around PHPMailer's
+transport in one of two ways, and both are closed. Most define their own
+`wp_mail()`, and each checks first that none exists, so core's own is defined
+before any plugin loads, read from the site's `pluggable.php`. The rest put a
+PHPMailer subclass in the global whose `send()` calls the API; just before
+sending, that object is swapped for core's class, carrying the same message.
+Their settings decide whether they do either, so this matters most on a copy of
+production's database, where they are switched on.
 
-Postmark is covered. Its stored settings are read as disabled, so Postmark
-never replaces `wp_mail()` and its mail lands in Mailpit with the rest. The
-database keeps its value; Postmark's settings page shows it off while it runs
-here.
+Checked against Postmark, Mailgun, Brevo, WP Offload SES, WP Mail SMTP, Easy WP
+SMTP, FluentSMTP, Post SMTP, SureMails, and SMTP2GO, each set to send through
+its API. Some say in their admin screens that another plugin has defined
+`wp_mail()`, and their own email logs stay empty. Postmark's settings page
+doesn't appear at all.
 
-Nothing else of the kind is. Mailgun in API mode, Brevo, WP Offload SES, and
-the API mailers in WP Mail SMTP, FluentSMTP, and Post SMTP all send real mail
-when their settings say so. Before loading production data into a site that
-uses one, switch it off or to SMTP.
+Mail a plugin hands to a provider without calling `wp_mail()`, such as a
+newsletter plugin's own sending service, is not caught.
 
 The inbox is at `https://mail.<your domain>` — derived from the domain your
 project already uses, so the wildcard DNS that resolves your sites resolves it
