@@ -288,7 +288,8 @@ Because the image's `wp-config.php` never runs and no mu-plugin can be added,
 three things arrive through PHP's `auto_prepend_file` instead, from
 `services/php/prepend.php`: `$_SERVER['HTTPS']` is set from
 `X-Forwarded-Proto`, `config` constants are defined, and mail is pointed at
-Mailpit by seeding `$wp_filter` before `plugin.php` loads. `config` runs
+Mailpit, Postmark's included (see [How it works](#how-it-works)), by seeding
+`$wp_filter` before `plugin.php` loads. `config` runs
 *before* `wp-config.php`, so its constants win; a `wp-config.php` that then
 defines the same constant unconditionally logs a PHP warning. Prefer a swapped
 env file for anything the checkout's own config also sets.
@@ -527,6 +528,22 @@ way one MariaDB holds every project's database. Sites reach its SMTP listener as
 `hp-mailpit` on the shared network, and an mu-plugin mounted into every site
 points PHPMailer at it — hooked last, so a site configuring its own SMTP
 transport still has its mail caught rather than delivered from your laptop.
+
+That catches whatever reaches PHPMailer's SMTP transport: core's `wp_mail()`,
+and plugins that only configure PHPMailer. A plugin that sends through its
+provider's API skips that transport, usually by defining its own `wp_mail()`.
+Its settings decide whether it does, so a fresh install is safe and a copy of
+production's database is not.
+
+Postmark is covered. Its stored settings are read as disabled, so Postmark
+never replaces `wp_mail()` and its mail lands in Mailpit with the rest. The
+database keeps its value; Postmark's settings page shows it off while it runs
+here.
+
+Nothing else of the kind is. Mailgun in API mode, Brevo, WP Offload SES, and
+the API mailers in WP Mail SMTP, FluentSMTP, and Post SMTP all send real mail
+when their settings say so. Before loading production data into a site that
+uses one, switch it off or to SMTP.
 
 The inbox is at `https://mail.<your domain>` — derived from the domain your
 project already uses, so the wildcard DNS that resolves your sites resolves it
