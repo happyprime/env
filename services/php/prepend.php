@@ -25,29 +25,32 @@ if ( $hp_env_config ) {
 }
 unset( $hp_env_config );
 
-/**
- * Points PHPMailer at Mailpit's SMTP listener.
- *
- * Hooked last so that a site which configures its own SMTP transport still has
- * its mail caught rather than delivered from a development machine.
- *
- * @param PHPMailer\PHPMailer\PHPMailer $phpmailer Mailer about to send.
- */
-function hp_env_mailpit( $phpmailer ) {
-	$phpmailer->isSMTP();
-	$phpmailer->Host     = 'hp-mailpit';
-	$phpmailer->Port     = 1025;
-	$phpmailer->SMTPAuth = false;
+// The mail catcher, shared with the mu-plugin that sites on the image's core
+// load. See services/mailpit/mail.php.
+require_once '/usr/local/etc/php/hp-env-mail.php';
 
-	// Opportunistic TLS has nothing to protect on a container network, and
-	// Mailpit's certificate is not one this container would trust anyway.
-	$phpmailer->SMTPAutoTLS = false;
-	$phpmailer->SMTPSecure  = '';
+/**
+ * Defines core's wp_mail() on the first filter wp-settings.php applies.
+ *
+ * That is just after plugin.php loads and before any mu-plugin or plugin does,
+ * so no plugin's wp_mail() gets in first. Debug mode is left as it was.
+ *
+ * @param bool $enabled Passed through untouched.
+ * @return bool
+ */
+function hp_env_define_core_wp_mail_early( $enabled ) {
+	hp_env_define_core_wp_mail();
+
+	return $enabled;
 }
 
 // add_action() doesn't exist yet. wp-includes/plugin.php feeds whatever is
 // already in $wp_filter through WP_Hook::build_preinitialized_hooks(), so a
 // hook in this shape fires like any other.
+$GLOBALS['wp_filter']['enable_wp_debug_mode_checks'][ PHP_INT_MIN ]['hp_env_define_core_wp_mail_early'] = array(
+	'function'      => 'hp_env_define_core_wp_mail_early',
+	'accepted_args' => 1,
+);
 $GLOBALS['wp_filter']['phpmailer_init'][ PHP_INT_MAX ]['hp_env_mailpit'] = array(
 	'function'      => 'hp_env_mailpit',
 	'accepted_args' => 1,
