@@ -285,11 +285,11 @@ mount swaps in the one that names `hp-mysql`. If the file isn't there yet,
 create it — it's gitignored — so there's something to mount over.
 
 Because the image's `wp-config.php` never runs and no mu-plugin can be added,
-three things arrive through PHP's `auto_prepend_file` instead, from
+four things arrive through PHP's `auto_prepend_file` instead, from
 `services/php/prepend.php`: `$_SERVER['HTTPS']` is set from
-`X-Forwarded-Proto`, `config` constants are defined, and mail is caught as
-described under [How it works](#how-it-works), by seeding `$wp_filter` before
-`plugin.php` loads. `config` runs
+`X-Forwarded-Proto`, `config` constants are defined, and mail is caught and the
+local defaults are set as described under [How it works](#how-it-works), by
+seeding `$wp_filter` before `plugin.php` loads. `config` runs
 *before* `wp-config.php`, so its constants win; a `wp-config.php` that then
 defines the same constant unconditionally logs a PHP warning. Prefer a swapped
 env file for anything the checkout's own config also sets.
@@ -556,6 +556,31 @@ domain, or if you'd rather name it yourself.
 Nothing is published on the host. The usual 1025 and 8025 stay free, so a
 Homebrew Mailpit or MailHog can go on running beside this one.
 
+**A copy of production stays local.** A second mu-plugin, mounted beside the
+mail catcher, sets a few defaults on every site. Like the catcher, they matter
+most on a copy of production's database, which brings production's settings and
+credentials with it. Each runs last, so a plugin can't undo it.
+
+- **Jetpack stays offline.** Offline mode is forced on, whatever the site's
+  `WP_ENVIRONMENT_TYPE` and even if another plugin turns it off. Jetpack then
+  doesn't sync, check for an identity crisis, register, or load the modules that
+  need WordPress.com, SSO and Related Posts among them.
+- **Jetpack sees no connection.** Offline mode alone still lets Protect and some
+  admin screens sign requests to WordPress.com with production's tokens, so the
+  tokens are hidden from the site. The stored ones are left as they are. With no
+  connection Protect doesn't start, and its math challenge never appears on the
+  login form.
+- **Logins last a year**, rather than two days or fourteen.
+- **`wp_safe_remote_get()` may request the site's own aliases.** WordPress
+  refuses any host but the site's own home when it resolves to a private or
+  loopback address, as every local name does. The site's `host` and `aliases`
+  are allowed; every other private address is still refused. Those requests
+  can't connect yet, though; see [Not solved yet](#not-solved-yet).
+
+Certificate checks stay on for every request. A copy of production's database
+holds production's API keys, and a request carrying one should reach only the
+host it names.
+
 **Site config is eval'd, not written.** The official image's `wp-config.php` runs
 `if ($configExtra = getenv_docker('WORDPRESS_CONFIG_EXTRA', '')) {
 eval($configExtra); }` just before it requires `wp-settings.php`, so `WP_HOME`,
@@ -695,6 +720,16 @@ wants.
 nothing in the current structure fights it.
 
 **xdebug.** The official image doesn't ship it, so this needs a derived image.
+
+**Loopback over HTTPS.** Inside a site's container, its hosts resolve to the
+loopback alias, which there is the container itself, and nothing in it listens
+on 443. A request from a site to its own `https://` URL fails to connect: Site
+Health's loopback test fails, and WP-Cron never starts from a page load. Run
+due events with `happy-env cli <site> cron event run --due-now`. Routing those
+names to the proxy from inside the network fixes both, since WordPress skips
+the certificate check on its own loopback requests. Other requests to a local
+host would then fail on the certificate: WordPress checks against its own CA
+bundle, which doesn't include mkcert's root.
 
 ## Working on this package
 
