@@ -285,9 +285,16 @@ async function startSite( site ) {
 		return;
 	}
 
+	// --skip-plugins and --skip-themes keep the site's own code out of the
+	// listing and the install: one reads status from the database, the other
+	// only unpacks files. Loading that code would run every active plugin on
+	// every start, which is slow on a big site and, on a copy of production,
+	// runs code nobody asked to run.
+	const skip = [ '--skip-plugins', '--skip-themes' ];
+
 	// One listing, then at most one install and one activate — rather than two
 	// calls per plugin.
-	const listed = wp( site, [ 'plugin', 'list', '--format=json' ], true );
+	const listed = wp( site, [ 'plugin', 'list', '--format=json', ...skip ], true );
 	let present = new Map();
 	try {
 		present = new Map(
@@ -311,39 +318,59 @@ async function startSite( site ) {
 		const unpinned = missing.filter( ( plugin ) => ! plugin.version );
 
 		if ( unpinned.length ) {
-			wp( site, [ 'plugin', 'install', ...unpinned.map( ( p ) => p.source ) ], true );
+			wp( site, [ 'plugin', 'install', ...unpinned.map( ( p ) => p.source ), ...skip ], true );
 		}
 
 		for ( const plugin of missing.filter( ( p ) => p.version ) ) {
-			wp( site, [ 'plugin', 'install', plugin.source, `--version=${ plugin.version }` ], true );
+			wp(
+				site,
+				[ 'plugin', 'install', plugin.source, `--version=${ plugin.version }`, ...skip ],
+				true
+			);
 		}
 	}
 
-	const inactive = declared.filter( ( plugin ) => present.get( plugin.name ) !== 'active' );
-	if ( inactive.length ) {
-		log( `  activating ${ inactive.length } plugin(s)…` );
+	// `active-network` counts: a network-activated plugin is on for every site.
+	const inactive = declared.filter(
+		( plugin ) => ! present.get( plugin.name )?.startsWith( 'active' )
+	);
+	if ( ! inactive.length ) {
+		return;
+	}
 
-		// --skip-themes because a theme is allowed to depend on a plugin in this
-		// very list, and loading it here is what makes that dependency circular:
-		// the theme fatals for want of the plugin, wp-cli aborts, and the plugin
-		// it was missing never activates. The theme loads normally on a real
-		// request, by which time the plugin is active.
-		const result = wp(
-			site,
-			[ 'plugin', 'activate', ...inactive.map( ( plugin ) => plugin.name ), '--skip-themes' ],
-			true
-		);
+	const names = inactive.map( ( plugin ) => plugin.name );
 
-		// Worth stopping for. Silently carrying on prints a ready site that is
-		// missing half its code, and the failure only resurfaces as whatever
-		// breaks first in the browser.
-		if ( result.code !== 0 ) {
-			throw new Error(
-				`${ site.slug }: could not activate ` +
-					`${ inactive.map( ( plugin ) => plugin.name ).join( ', ' ) }: ` +
-					( result.stderr || result.stdout )
-			);
+	// Only on a fresh install, as with the theme. An installed site's database
+	// already says what's active, and a copy of production often has a plugin
+	// switched off on purpose, such as one that sends mail or takes payments.
+	// Switching it back on every start would undo that without a word, so this
+	// names what's off instead. A listing that failed names nothing, since
+	// everything would look off.
+	if ( installed ) {
+		if ( listed.code === 0 ) {
+			log( `  declared but inactive: ${ names.join( ', ' ) }. To activate:` );
+			log( `    happy-env cli ${ site.slug } plugin activate ${ names.join( ' ' ) }` );
 		}
+		return;
+	}
+
+	log( `  activating ${ inactive.length } plugin(s)…` );
+
+	// --skip-themes because a theme is allowed to depend on a plugin in this
+	// very list, and loading it here is what makes that dependency circular:
+	// the theme fatals for want of the plugin, wp-cli aborts, and the plugin
+	// it was missing never activates. The theme loads normally on a real
+	// request, by which time the plugin is active.
+	const result = wp( site, [ 'plugin', 'activate', ...names, '--skip-themes' ], true );
+
+	// Worth stopping for. Silently carrying on prints a ready site that is
+	// missing half its code, and the failure only resurfaces as whatever
+	// breaks first in the browser.
+	if ( result.code !== 0 ) {
+		throw new Error(
+			`${ site.slug }: could not activate ${ names.join( ', ' ) }: ` +
+				( result.stderr || result.stdout )
+		);
 	}
 }
 

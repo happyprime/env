@@ -207,11 +207,16 @@ the checkout's own `wp-config.php`, not to `config`; see below.
 | `altis`     | —                   | `true` for an Altis Local Server repo. Mutually exclusive with `host` and `sites`. See below. |
 
 **Declared vs. discovered plugins.** Listing `plugins` explicitly is an intent to
-use them, so they're installed and activated. Anything merely *found* on disk is
-mounted and left alone — whether it's active is the database's business, and
-force-activating would silently override a site's real state. Declared entries
-accept a wordpress.org slug (`woocommerce`), a pinned slug (`woocommerce@10.7.0`),
-a zip URL, or a local path (`./plugins/thing`, mounted so it stays editable).
+use them, so they're installed, and activated when `start` installs WordPress.
+Anything merely *found* on disk is mounted and left alone. Once a site is
+installed, which plugins are active is the database's business, as with the
+theme. A copy of production often has a plugin switched off on purpose, such as
+one that sends mail or takes payments, and force-activating would silently
+override that. A plugin added to `plugins` later is installed or mounted but not
+activated: `start` names it, with the `happy-env cli <site> plugin activate`
+line that turns it on. Declared entries accept a wordpress.org slug
+(`woocommerce`), a pinned slug (`woocommerce@10.7.0`), a zip URL, or a local path
+(`./plugins/thing`, mounted so it stays editable).
 
 A pin is applied when the plugin is first installed. Changing `@10.7.0` to
 `@10.8.0` won't move a site that already has it — the plugin is present, so
