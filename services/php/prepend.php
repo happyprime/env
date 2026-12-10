@@ -4,7 +4,7 @@
  *
  * Runs before every PHP script.
  * A site on the image's core gets all of this from the image's wp-config.php
- * and an mu-plugin mounted into wp-content. A checked-in core has its own
+ * and the mu-plugins mounted into wp-content. A checked-in core has its own
  * wp-config.php, and nothing can be mounted into its wp-content without Docker
  * writing a mountpoint into the repo — so @happyprime/env mounts this file and
  * a php.ini naming it as auto_prepend_file instead. Nothing here needs
@@ -55,3 +55,15 @@ $GLOBALS['wp_filter']['phpmailer_init'][ PHP_INT_MAX ]['hp_env_mailpit'] = array
 	'function'      => 'hp_env_mailpit',
 	'accepted_args' => 1,
 );
+
+// The local site defaults, shared with the mu-plugin that sites on the image's
+// core load, seeded the same way. See services/wordpress/local.php.
+require_once '/usr/local/etc/php/hp-env-local.php';
+
+foreach ( hp_env_local_filters() as list( $hp_env_hook, $hp_env_callback, $hp_env_priority, $hp_env_args ) ) {
+	$GLOBALS['wp_filter'][ $hp_env_hook ][ $hp_env_priority ][ $hp_env_callback ] = array(
+		'function'      => $hp_env_callback,
+		'accepted_args' => $hp_env_args,
+	);
+}
+unset( $hp_env_hook, $hp_env_callback, $hp_env_priority, $hp_env_args );
