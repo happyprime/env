@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 /**
- * happy-env — run a WordPress project locally.
+ * happyprime-env — run a WordPress project locally.
  *
- *   happy-env start [site…]    Start this repo's sites (and shared services)
- *   happy-env stop [site…]     Stop this repo's sites
- *   happy-env reset [site…]    Drop the database and reinstall WordPress fresh
- *                              ( asks first; --yes / -y skips the prompt;
- *                              --force includes sites that set `core` )
- *   happy-env destroy [site…]  Stop and delete containers, volumes, database
- *   happy-env prune [--yes]    Remove site containers stopped 30+ days, and core
- *                              volumes and images nothing uses ( asks first )
- *   happy-env status           What's running
- *   happy-env cli <site> …     Run wp-cli against a site
- *   happy-env cert [--only]    Reissue the certificate ( `start` does this for
- *                              you; --only drops names other projects added )
- *   happy-env services stop    Stop the shared proxy, mysql, and mail
+ *   happyprime-env start [site…]    Start this repo's sites (and shared services)
+ *   happyprime-env stop [site…]     Stop this repo's sites
+ *   happyprime-env reset [site…]    Drop the database and reinstall WordPress fresh
+ *                                   ( asks first; --yes / -y skips the prompt;
+ *                                   --force includes sites that set `core` )
+ *   happyprime-env destroy [site…]  Stop and delete containers, volumes, database
+ *   happyprime-env prune [--yes]    Remove site containers stopped 30+ days, and core
+ *                                   volumes and images nothing uses ( asks first )
+ *   happyprime-env status           What's running
+ *   happyprime-env cli <site> …     Run wp-cli against a site
+ *   happyprime-env cert [--only]    Reissue the certificate ( `start` does this for
+ *                                   you; --only drops names other projects added )
+ *   happyprime-env services stop    Stop the shared proxy, mysql, and mail
  */
 
 import fs from 'node:fs';
@@ -97,7 +97,7 @@ function projectHosts() {
 function refuseAltis( config, command ) {
 	if ( config.altis ) {
 		throw new Error(
-			`\`happy-env ${ command }\` doesn't apply to an Altis project. Local Server owns its\n` +
+			`\`happyprime-env ${ command }\` doesn't apply to an Altis project. Local Server owns its\n` +
 				'containers and database: see `composer server --help`.'
 		);
 	}
@@ -349,7 +349,7 @@ async function startSite( site ) {
 	if ( installed ) {
 		if ( listed.code === 0 ) {
 			log( `  declared but inactive: ${ names.join( ', ' ) }. To activate:` );
-			log( `    happy-env cli ${ site.slug } plugin activate ${ names.join( ' ' ) }` );
+			log( `    happyprime-env cli ${ site.slug } plugin activate ${ names.join( ' ' ) }` );
 		}
 		return;
 	}
@@ -375,7 +375,7 @@ async function startSite( site ) {
 }
 
 /**
- * happy-env start
+ * happyprime-env start
  *
  * @param {string[]} names Site slugs.
  */
@@ -399,7 +399,7 @@ async function start( names ) {
 }
 
 /**
- * happy-env stop
+ * happyprime-env stop
  *
  * @param {string[]} names Site slugs.
  */
@@ -426,7 +426,7 @@ async function stop( names ) {
 }
 
 /**
- * happy-env destroy
+ * happyprime-env destroy
  *
  * @param {string[]} names Site slugs.
  */
@@ -476,7 +476,7 @@ async function destroy( names ) {
 }
 
 /**
- * happy-env reset
+ * happyprime-env reset
  *
  * Clear a site's data and reinstall WordPress from scratch, keeping the
  * containers, core volume, and certificate. Faster than `destroy` followed by
@@ -548,7 +548,7 @@ async function reset( args ) {
 }
 
 /**
- * happy-env prune
+ * happyprime-env prune
  *
  * Works on the whole machine, not one repo, so it can clear sites whose repo
  * is gone.
@@ -594,7 +594,7 @@ async function prune( args ) {
 }
 
 /**
- * happy-env status
+ * happyprime-env status
  */
 function status() {
 	log( `proxy  ${ isRunning( PROXY_CONTAINER ) ? 'running' : 'stopped' }` );
@@ -622,7 +622,7 @@ function status() {
 }
 
 /**
- * happy-env cli <site> …
+ * happyprime-env cli <site> …
  *
  * @param {string[]} args Site slug followed by wp-cli arguments.
  */

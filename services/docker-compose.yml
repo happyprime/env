@@ -1,6 +1,6 @@
 name: hp-env
 
-# Shared services every project uses. Started on demand by `happy-env start`;
+# Shared services every project uses. Started on demand by `happyprime-env start`;
 # they stay up between projects and are never per-project.
 #
 #   *.example.dev  ->  127.0.0.2  ->  Traefik  ->  a site container
@@ -34,7 +34,7 @@ services:
       # Only ever unset if this file is run by hand, in which case the CLI is
       # what you actually want: it derives the certificate, picks the bind
       # address, and starts this for you.
-      - ${HAPPY_ENV_CERTS:?run `happy-env start` from a project rather than compose directly}:/etc/traefik/certs:ro
+      - ${HAPPY_ENV_CERTS:?run `happyprime-env start` from a project rather than compose directly}:/etc/traefik/certs:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     labels:
       - traefik.enable=true

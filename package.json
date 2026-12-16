@@ -24,7 +24,7 @@
 	},
 	"type": "module",
 	"bin": {
-		"happy-env": "bin/happy-env.mjs"
+		"happyprime-env": "bin/happyprime-env.mjs"
 	},
 	"files": [
 		"bin",
