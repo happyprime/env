@@ -80,12 +80,14 @@ npm install --save-dev @happyprime/env
 ```json
 {
 	"scripts": {
-		"env:start": "happy-env start",
-		"env:stop": "happy-env stop",
-		"env:cli": "happy-env cli"
+		"env:start": "happyprime-env start",
+		"env:stop": "happyprime-env stop",
+		"env:cli": "happyprime-env cli"
 	}
 }
 ```
+
+To run it without installing, name the package: `npx @happyprime/env start`.
 
 On macOS, unless you chose `127.0.0.1` above, persist the loopback alias the
 proxy binds — once per machine:
@@ -213,14 +215,14 @@ installed, which plugins are active is the database's business, as with the
 theme. A copy of production often has a plugin switched off on purpose, such as
 one that sends mail or takes payments, and force-activating would silently
 override that. A plugin added to `plugins` later is installed or mounted but not
-activated: `start` names it, with the `happy-env cli <site> plugin activate`
+activated: `start` names it, with the `happyprime-env cli <site> plugin activate`
 line that turns it on. Declared entries accept a wordpress.org slug
 (`woocommerce`), a pinned slug (`woocommerce@10.7.0`), a zip URL, or a local path
 (`./plugins/thing`, mounted so it stays editable).
 
 A pin is applied when the plugin is first installed. Changing `@10.7.0` to
 `@10.8.0` won't move a site that already has it — the plugin is present, so
-there's nothing to install. `happy-env cli <site> plugin update` moves it, and
+there's nothing to install. `happyprime-env cli <site> plugin update` moves it, and
 `reset` (or `destroy`) starts over.
 
 **Extra mounts.** `themes`, `plugins`, `mu-plugins`, and `uploads` cover most
@@ -373,14 +375,14 @@ in `composer.json`, with Local Server's defaults: the repo directory's name on
 `altis.dev`. Nothing about the project goes in `.happy-env.json`.
 
 Local Server keeps everything else. Use `composer server cli`, `composer server
-db`, and the rest; `happy-env cli`, `reset`, and `destroy` refuse. Plain
+db`, and the rest; `happyprime-env cli`, `reset`, and `destroy` refuse. Plain
 `composer server start` still works once the shared proxy is stopped, so
-teammates who don't run happy-env are unaffected.
+teammates who don't run happyprime-env are unaffected.
 
 **First run.** Local Server writes its compose file and creates its network in
 `composer server start`, so run that once. With the shared proxy up, it then
 stops at "Could not start traefik proxy". That's expected. On a fresh install,
-run `happy-env services stop` first so Local Server can finish installing, then
+run `happyprime-env services stop` first so Local Server can finish installing, then
 `composer server stop --clean` to give back the ports.
 
 **DNS.** `*.altis.dev` is public DNS pointing at `127.0.0.1`, not the loopback
@@ -401,7 +403,7 @@ a self-signed certificate. The proxy joins the `proxy` network under the alias
 hosts to. That's how S3 Uploads and Tachyon requests from PHP get routed.
 
 **What bites.** Recreating the shared proxy disconnects it from that network.
-If the site starts returning 404 after `happy-env services stop` or a services
+If the site starts returning 404 after `happyprime-env services stop` or a services
 update, run `start` in the Altis repo again. Subdomain multisite hosts don't
 route: the shared proxy's Traefik rejects Local Server's `*.example.altis.dev`
 rules and serves only the hosts named outright.
@@ -419,17 +421,17 @@ rather than any project. It's optional, and most people never write one.
 
 ## Commands
 
-| Command                  | Does                                                  |
-| ------------------------ | ----------------------------------------------------- |
-| `happy-env start [site…]`| Start the shared services and this repo's sites        |
-| `happy-env stop [site…]` | Stop containers, keeping them (restart is seconds)     |
-| `happy-env reset [site…]`| Drop the database and reinstall WordPress fresh (asks first; `--yes` skips; a `core` site needs `--force`) |
-| `happy-env destroy [site…]` | Remove containers, volumes, and the database        |
-| `happy-env prune [--yes]`| Remove what old sites and versions left behind (asks first; see below) |
-| `happy-env status`       | What's running                                         |
-| `happy-env cli <site> …` | Run wp-cli, e.g. `happy-env cli blog plugin list`      |
-| `happy-env cert [--only]`| Reissue the certificate (`start` does this for you)    |
-| `happy-env services stop`| Stop the shared proxy, MariaDB, and Mailpit            |
+| Command                          | Does |
+| -------------------------------- | ---- |
+| `happyprime-env start [site…]`   | Start the shared services and this repo's sites |
+| `happyprime-env stop [site…]`    | Stop containers, keeping them (restart is seconds) |
+| `happyprime-env reset [site…]`   | Drop the database and reinstall WordPress fresh (asks first; `--yes` skips; a `core` site needs `--force`) |
+| `happyprime-env destroy [site…]` | Remove containers, volumes, and the database |
+| `happyprime-env prune [--yes]`   | Remove what old sites and versions left behind (asks first; see below) |
+| `happyprime-env status`          | What's running |
+| `happyprime-env cli <site> …`    | Run wp-cli, e.g. `happyprime-env cli blog plugin list` |
+| `happyprime-env cert [--only]`   | Reissue the certificate (`start` does this for you) |
+| `happyprime-env services stop`   | Stop the shared proxy, MariaDB, and Mailpit |
 
 Admin credentials are `admin` / `password`.
 
@@ -502,7 +504,7 @@ to be unambiguous on sight.
 
 **Leftovers pile up.** Each version a site has run keeps its core volume and
 image, and a stopped site keeps its container. `destroy` clears one site, but
-only from inside its repo. `happy-env prune` works from anywhere, across the
+only from inside its repo. `happyprime-env prune` works from anywhere, across the
 whole machine. It lists, then asks before removing:
 
 - site containers stopped more than 30 days;
@@ -619,7 +621,7 @@ startup.
 Names accumulate across projects. A machine running one project on
 `*.example.dev` and another on `*.other.dev` has one certificate carrying both;
 dropping a name the moment a project stopped using it would mean reissuing every
-time you switched projects. A stale name costs nothing. `happy-env cert --only`
+time you switched projects. A stale name costs nothing. `happyprime-env cert --only`
 reissues from just the current project when you want it gone.
 
 **Where a wildcard is used, and where it isn't.** Hostname verification refuses a
@@ -708,13 +710,13 @@ prefer them if you fly a lot.
   a large site. Batch them. An already-installed site should make one call and
   stop.
 - **Changing `php` or `wordpress` changes the image tag**, but core lives in a
-  volume that survives. `happy-env destroy <site>` and start again if a version
+  volume that survives. `happyprime-env destroy <site>` and start again if a version
   change doesn't take.
 
 ## Not solved yet
 
 **Content.** A repo is `wp-content`, so there's no database in git and
-`happy-env start` gives you an empty WordPress. Uploads have an answer now —
+`happyprime-env start` gives you an empty WordPress. Uploads have an answer now —
 [`uploads.fallback`](#media-from-production) serves missing media from
 production — but the database doesn't. Seeding a sanitized dump is the piece
 still missing, and lifecycle hooks (`afterInstall`) are the shape it probably
@@ -730,7 +732,7 @@ nothing in the current structure fights it.
 loopback alias, which there is the container itself, and nothing in it listens
 on 443. A request from a site to its own `https://` URL fails to connect: Site
 Health's loopback test fails, and WP-Cron never starts from a page load. Run
-due events with `happy-env cli <site> cron event run --due-now`. Routing those
+due events with `happyprime-env cli <site> cron event run --due-now`. Routing those
 names to the proxy from inside the network fixes both, since WordPress skips
 the certificate check on its own loopback requests. Other requests to a local
 host would then fail on the certificate: WordPress checks against its own CA
@@ -744,7 +746,7 @@ teammate's `npm ci` gets byte-identical tooling — but it makes for a slow loop
 when you're changing the CLI itself. Either run the working copy directly:
 
 ```sh
-node ../../environment/bin/happy-env.mjs start
+node ../../environment/bin/happyprime-env.mjs start
 ```
 
 or `npm link` it into the project you're testing against.
