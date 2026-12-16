@@ -87,6 +87,9 @@ npm install --save-dev @happyprime/env
 }
 ```
 
+To run it without installing, name the package: `npx @happyprime/env start`.
+`npx happy-env` installs an unrelated package.
+
 On macOS, unless you chose `127.0.0.1` above, persist the loopback alias the
 proxy binds — once per machine:
 
