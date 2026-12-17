@@ -197,7 +197,7 @@ the checkout's own `wp-config.php`, not to `config`; see below.
 | `sites`     | —                   | Several sites, keyed by slug. The slug names the database.    |
 | `aliases`   | `[]`                | More hostnames routed to the same site. See above.            |
 | `php`       | `8.4`               | `8.5` works. `8.6` isn't released.                            |
-| `wordpress` | `7.1`               | `7.1` resolves to its latest patch at creation; `7.1.3` pins. |
+| `wordpress` | `7.1`               | `7.1` resolves to its latest patch at creation, and `core refresh` moves it; `7.1.3` pins. |
 | `themes`    | every dir in `./themes`  | Default themes are skipped — core supplies them.         |
 | `plugins`   | every dir in `./plugins` | See below.                                               |
 | `muPlugins` | `./mu-plugins`      | Mounted entry by entry, not as one directory.                 |
@@ -426,14 +426,106 @@ rather than any project. It's optional, and most people never write one.
 | `happyprime-env start [site…]`   | Start the shared services and this repo's sites |
 | `happyprime-env stop [site…]`    | Stop containers, keeping them (restart is seconds) |
 | `happyprime-env reset [site…]`   | Drop the database and reinstall WordPress fresh (asks first; `--yes` skips; a `core` site needs `--force`) |
-| `happyprime-env destroy [site…]` | Remove containers, volumes, and the database |
+| `happyprime-env destroy [site…]` | Remove containers, volumes, the database, and any `core switch` copies |
 | `happyprime-env prune [--yes]`   | Remove what old sites and versions left behind (asks first; see below) |
 | `happyprime-env status`          | What's running |
 | `happyprime-env cli <site> …`    | Run wp-cli, e.g. `happyprime-env cli blog plugin list` |
+| `happyprime-env core [site]`     | Configured, overriding, and running WordPress versions |
+| `happyprime-env core refresh [site]` | Move a tag like `7.1` to its newest patch, in place (see below) |
+| `happyprime-env core switch <version> [site]` | Run another version on this machine only, against a copy of the database; `trunk` for the nightly, `--fresh` to recopy |
+| `happyprime-env core switch --previous [site]` | Back to the version before this one |
+| `happyprime-env core switch --reset [site]` | Back to the configured version and database |
 | `happyprime-env cert [--only]`   | Reissue the certificate (`start` does this for you) |
 | `happyprime-env services stop`   | Stop the shared proxy, MariaDB, and Mailpit |
 
 Admin credentials are `admin` / `password`.
+
+## Switching WordPress versions
+
+`core switch` runs another WordPress version on this machine only. The repo's
+`wordpress` doesn't change, so nobody else's site does.
+
+```sh
+happyprime-env core                    # configured, override, and running version
+happyprime-env core switch 7.2
+happyprime-env core switch trunk
+happyprime-env core switch --previous  # back to 7.2
+happyprime-env core switch --reset     # back to the configured version
+```
+
+`[site]` goes last, and only a project with several sites needs it. `start`
+keeps a switched site switched and says so. The override is in
+`~/.happy-env/sites/<slug>/core.json`.
+
+**What going back means.** A newer WordPress upgrades the database, and older
+core can't undo that. So the configured version always runs against the site's
+own database and core volume, and a switch writes to neither. Every other
+version runs against a copy named `<slug>__<version>`, with anything but
+letters, digits and `_` made `_`: `blog__7_2`, `blog__trunk`. The first switch
+to a version copies the database you are on, and the `wp-content` in your core
+volume, so plugins installed with `cli` come along. A later switch to that
+version reuses its copy, with whatever changed there, and says how old it is.
+`--fresh` replaces the copy with a new one of the site you are on.
+
+So `--reset` returns exactly what was there before the first switch, except
+what every version shares:
+
+| Shared by every version, so changes carry back | Kept per version |
+| ---------------------------------------------- | ---------------- |
+| Uploads | The database: posts, settings, plugin activation |
+| Themes, plugins, and mu-plugins from the repo, and `mounts` | Plugins, themes, and languages installed with `cli` |
+
+A switch names the plugins and themes the version you leave has and the one
+you return to doesn't, as "not carried over".
+
+An older version than the one you're on runs on a copy of a newer schema.
+WordPress keeps working on one, but it isn't a downgrade: what the upgrade
+changed stays changed.
+
+`reset` on a switched site drops and reinstalls the copy it runs on, and leaves
+the configured database alone. `destroy` drops every copy, every version's
+volume, and the override.
+
+**Supported versions.** Any version with a published
+`wordpress:<version>-php<php>-apache` tag, for the site's PHP: a minor (`7.2`),
+an exact release (`7.1.3`), `beta`, or `trunk`. `switch` pulls the image before
+it changes anything. A version with no image fails there, and so does one with
+no image for the site's PHP: there is no `wordpress:6.2-php8.4-apache`, since
+the PHP 8.4 images start at 6.7, and `switch` says that 6.2 is published for
+PHP 8.0, 8.1, and 8.2. To check a tag yourself:
+
+```sh
+docker manifest inspect wordpress:6.2-php8.4-apache
+```
+
+**Trunk.** No image carries trunk. `core switch trunk` (or `nightly`) runs the
+site on `wordpress:php<php>-apache`, the latest release's PHP and Apache, and
+downloads the nightly into its own core volume with wp-cli. It needs a network.
+A nightly is a build from one moment; `core refresh` downloads the newest one.
+The bundled themes and plugins aren't downloaded: the volume keeps the ones it
+copied. For a long-lived trunk site, or to test a core patch, use a `core`
+checkout instead (see [How it works](#how-it-works)).
+
+**If a switch fails.** Pulling the image, filling the new volume, and copying
+the database all happen while the current version keeps serving. Only then is
+the site recreated on the new version and `wp core update-db` run. If that
+fails, the site is recreated as it was, what the switch made is removed, and the
+cause is printed.
+
+**Refreshing a tag.** `"wordpress": "7.1"` stays on the patch its volume first
+booted with. `core refresh` moves it to the newest 7.1 in place. It pulls the
+image, and if there's a newer patch it stops the site, dumps the database and
+backs up core into `~/.happy-env/sites/<slug>/snapshots/`, replaces core
+(everything but `wp-content`, `wp-config.php`, and `.htaccess`), starts the site,
+and runs `wp core update-db`. If that fails, it restores both and starts the site
+again. The last three snapshots are kept. Bundled themes and plugins in
+`wp-content` are left as they are; `cli plugin update akismet` moves one.
+
+An exact pin such as `7.1.3` has nothing to refresh, so `refresh` refuses it and
+points at `switch`. A switched site refreshes the version it is on.
+
+A site that sets `core` runs its own checkout, so `core` commands refuse it and
+change nothing.
 
 ## How it works
 
@@ -447,9 +539,10 @@ That's also the whole version story: anything is fair game if the tag exists.
 `"beta-7.1.1-RC1"` pins one exactly. A PHP version works the day its image is
 published and not before.
 
-**WordPress nightly/trunk has no image at all.** To run trunk, use `core` with
-a clone of `github.com/WordPress/WordPress`, which mirrors the code nightly
-builds are made from:
+**WordPress nightly/trunk has no image at all.** `core switch trunk` downloads
+a nightly to try one (see [Switching WordPress versions](#switching-wordpress-versions)).
+To run trunk for good, use `core` with a clone of `github.com/WordPress/WordPress`,
+which mirrors the code nightly builds are made from:
 
 ```sh
 mkdir trunk && cd trunk
@@ -488,18 +581,23 @@ A site with `core` set still takes PHP and Apache from the image, and the daily
 pull, but not its WordPress: the checkout is the docroot and the image's core is
 never copied anywhere. Everything below about volumes is about sites without it.
 
-Core lives in a volume named for the WordPress version, so switching versions
+Core lives in a volume named for the WordPress version, so changing versions
 picks up the right core. The image's entrypoint copies core in only when the
 volume has none, and never looks at the version again either way — so a single
 volume would go on serving whatever booted into it first, no matter what the tag
 and the config now say. That's the worst way to fail when the reason you pinned
-a version was to test against it. Databases and uploads live outside that
-volume, so switching back and forth costs nothing.
+a version was to test against it. The volume also holds the rest of
+`wp-content`: whatever isn't mounted from the repo, such as plugins installed
+with `cli`. Uploads are mounted from the repo, and the database is outside it.
+
+Changing `wordpress` in the config moves the site to another volume but keeps
+its database, which the new version upgrades. To try a version without that,
+use `core switch`.
 
 The volume is keyed on the version *as you wrote it*, which has one consequence
 worth knowing: `"wordpress": "7.1"` is a single volume even though the tag behind
-it moves with every patch. A site created on 7.1.3 stays on 7.1.3 — `destroy` and
-start again is what picks up 7.1.4. Pin fully (`"7.1.3"`) if you want the version
+it moves with every patch. A site created on 7.1.3 stays on 7.1.3 until
+`core refresh` moves it to 7.1.4. Pin fully (`"7.1.3"`) if you want the version
 to be unambiguous on sight.
 
 **Leftovers pile up.** Each version a site has run keeps its core volume and
@@ -508,7 +606,8 @@ only from inside its repo. `happyprime-env prune` works from anywhere, across th
 whole machine. It lists, then asks before removing:
 
 - site containers stopped more than 30 days;
-- core volumes no remaining container uses;
+- core volumes no remaining container uses, except the configured version's
+  volume of a switched site;
 - `wordpress` site and wp-cli images no remaining container needs, including
   untagged ones a re-pull left behind.
 
@@ -517,7 +616,9 @@ forced: if Docker refuses to remove something, `prune` reports it and moves on.
 A pruned site's next `start` recreates its container and core volume, and
 installs its declared plugins again. Anything installed by hand with `cli`,
 such as an undeclared plugin or a language pack, lived in the core volume and
-is gone.
+is gone. A switched-to version's volume goes the same way once you've switched
+back; its database copy stays, and switching to it again fills a new volume
+from the site you're on.
 
 **One MariaDB.** Every site is a schema on the shared server, not a container of
 its own. Adding a site costs a database, and a test database costs the same.
@@ -710,8 +811,8 @@ prefer them if you fly a lot.
   a large site. Batch them. An already-installed site should make one call and
   stop.
 - **Changing `php` or `wordpress` changes the image tag**, but core lives in a
-  volume that survives. `happyprime-env destroy <site>` and start again if a version
-  change doesn't take.
+  volume keyed on `wordpress` only. A new PHP runs the same core. A minor tag
+  keeps its first patch until `happyprime-env core refresh`.
 
 ## Not solved yet
 
