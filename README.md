@@ -430,11 +430,61 @@ rather than any project. It's optional, and most people never write one.
 | `happyprime-env prune [--yes]`   | Remove what old sites and versions left behind (asks first; see below) |
 | `happyprime-env status`          | What's running in this repo |
 | `happyprime-env list [--json]`   | Every site on this machine, stopped or running, and its checkout |
+| `happyprime-env doctor [site] [--json]` | Read-only checks of the machine, shared services, and this repo's sites |
 | `happyprime-env cli <site> …`    | Run wp-cli, e.g. `happyprime-env cli blog plugin list` |
 | `happyprime-env cert [--only]`   | Reissue the certificate (`start` does this for you) |
 | `happyprime-env services stop`   | Stop the shared proxy, MariaDB, and Mailpit |
 
 Admin credentials are `admin` / `password`.
+
+## Finding a site, and why it's broken
+
+`list` and `doctor` work from any directory and with Docker stopped. Neither
+starts anything or writes config.
+
+**`list`** shows every site in `~/.happy-env/sites`: its URL, checkout,
+database, and container state, plus the shared inbox. Flags:
+
+- `checkout missing`: the repo it was started from is gone.
+- `config moved`: the repo is there, its `.happy-env.json` isn't.
+- `not in config`: the config no longer declares the site. Its container and
+  database stay behind.
+- `ambiguous owner`: more than one config declares the slug. See below.
+- `inferred`: no ownership record yet. See below.
+
+**Slugs are machine-wide.** A slug names the container, the database, and the
+state directory, so two repos that both have a site `blog` share all three, and
+whichever starts last takes them over. `start` records the `.happy-env.json` it
+ran from in `~/.happy-env/sites/<slug>/owner.json`, keeps earlier owners there,
+and warns while another config still declares the slug. Rename the site in one
+of them.
+
+**Older sites are inferred.** A site last started before that record existed
+gets one on its next `start`. Until then its checkout is read from the compose
+file's mounts: the uploads mount, or for a `core` site the checkout and its
+`mounts`. That can be wrong. Once a second repo has overwritten the compose
+file, nothing in it points at the first.
+
+**`doctor`** checks the machine (Docker, Compose, mkcert and its root CA, the
+bind address, `~/.happy-env/config.json`, the certificate) and the shared
+services (running, MariaDB answering, the proxy answering on `bindAddress:443`
+with this machine's certificate). Inside a repo it also checks the config, its
+mount sources, and slug and host claims against other repos. For each site it
+compares the requested WordPress and PHP with the compose file and the running
+container, and checks DNS, HTTPS from your machine, and HTTPS from inside the
+container. `doctor <site>` checks one site; outside its repo, the site is found
+through its state.
+
+A check passes, fails, warns, or is skipped because something it needs didn't
+pass. A failure or warning names the next step. `doctor` exits 1 if anything
+failed. Invalid config fails; no config here is a skip.
+
+HTTPS from inside the container is reported on its own because WordPress's
+loopback requests take a different path than your browser, so one can fail
+while the other works. It warns rather than fails while [that gap](#not-solved-yet)
+is open.
+
+`--json` prints one JSON document and nothing else.
 
 ## How it works
 
@@ -482,8 +532,8 @@ into the data volume.
 
 Only tags for current WordPress releases are rebuilt: once 7.2
 ships, `7.1` stops getting PHP fixes, and so does a pinned `7.1.3` once 7.1.4
-does. Pinning WordPress pins PHP too. Check a running site with
-`docker exec hp-site-<slug> php -v`.
+does. Pinning WordPress pins PHP too. `happyprime-env doctor <slug>` shows
+what a running site actually has.
 
 A site with `core` set still takes PHP and Apache from the image, and the daily
 pull, but not its WordPress: the checkout is the docroot and the image's core is

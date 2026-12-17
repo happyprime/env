@@ -13,6 +13,9 @@
  *   happyprime-env status           What's running in this repo
  *   happyprime-env list [--json]    Every site on this machine, stopped or running,
  *                                   and the checkout that owns it
+ *   happyprime-env doctor [site]    Check the machine, shared services, and this
+ *                                   repo's sites, read-only ( --json; exits 1 on
+ *                                   a failed check )
  *   happyprime-env cli <site> …     Run wp-cli against a site
  *   happyprime-env cert [--only]    Reissue the certificate ( `start` does this for
  *                                   you; --only drops names other projects added )
@@ -29,6 +32,7 @@ import { regenerateCert } from '../lib/cert.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { siteDir, writeCompose, MYSQL_PASSWORD, MYSQL_USER } from '../lib/compose.mjs';
 import { capture, dockerAvailable, isRunning, pullDaily, run, waitFor } from '../lib/docker.mjs';
+import { formatDoctor, runDoctor } from '../lib/doctor.mjs';
 import { machineConfig } from '../lib/machine.mjs';
 import { applyPrune, prunePlan, STALE_DAYS } from '../lib/prune.mjs';
 import { knownSites, recordOwner } from '../lib/registry.mjs';
@@ -715,6 +719,20 @@ function list( args ) {
 }
 
 /**
+ * happyprime-env doctor [site]
+ *
+ * @param {string[]} args Optionally a site slug and `--json`.
+ * @return {Promise<void>}
+ */
+async function doctor( args ) {
+	const [ site = null ] = args.filter( ( arg ) => arg !== '--json' );
+	const report = await runDoctor( { site } );
+
+	log( args.includes( '--json' ) ? JSON.stringify( report, null, 2 ) : formatDoctor( report ) );
+	process.exitCode = report.ok ? 0 : 1;
+}
+
+/**
  * happyprime-env cli <site> …
  *
  * @param {string[]} args Site slug followed by wp-cli arguments.
@@ -743,9 +761,9 @@ const [ command, ...args ] = process.argv.slice( 2 );
 
 // `cert` only shells out to mkcert, so it works with Docker stopped — which is
 // worth keeping, since a broken certificate is a plausible reason to be here
-// before anything is running. `list` is how you find a stopped site, so it
-// answers either way.
-if ( ! [ 'cert', 'list' ].includes( command ) && ! dockerAvailable() ) {
+// before anything is running. `list` and `doctor` are how you find out what's
+// wrong, so they answer either way.
+if ( ! [ 'cert', 'list', 'doctor' ].includes( command ) && ! dockerAvailable() ) {
 	fail( 'Docker is not running.' );
 }
 
@@ -778,6 +796,9 @@ try {
 			break;
 		case 'list':
 			list( args );
+			break;
+		case 'doctor':
+			await doctor( args );
 			break;
 		case 'cli':
 			await cli( args );
