@@ -12,6 +12,17 @@
  *                                   volumes and images nothing uses ( asks first )
  *   happyprime-env status           What's running
  *   happyprime-env cli <site> …     Run wp-cli against a site
+ *   happyprime-env core [site]      Configured, overriding, and running WordPress versions
+ *   happyprime-env core refresh [site]
+ *                                   Move a tag like 7.1 to its newest patch, in place
+ *   happyprime-env core switch <version> [site]
+ *                                   Run another version on this machine only, against
+ *                                   a copy of the database ( `trunk` for the nightly;
+ *                                   --fresh recopies from the current site )
+ *   happyprime-env core switch --previous [site]
+ *   happyprime-env core switch --reset [site]
+ *                                   Back to the configured version and database
+ *                                   ( [site] is needed only when a project has several )
  *   happyprime-env cert [--only]    Reissue the certificate ( `start` does this for
  *                                   you; --only drops names other projects added )
  *   happyprime-env services stop    Stop the shared proxy, mysql, and mail
@@ -25,6 +36,7 @@ import { altisRunning, startAltis, stopAltis } from '../lib/altis.mjs';
 import { regenerateCert } from '../lib/cert.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { siteDir, writeCompose, MYSQL_PASSWORD, MYSQL_USER } from '../lib/compose.mjs';
+import { copyDatabases, coreStatus, refreshCore, switchCore, withOverride } from '../lib/core.mjs';
 import { capture, dockerAvailable, isRunning, pullDaily, run, waitFor } from '../lib/docker.mjs';
 import { machineConfig } from '../lib/machine.mjs';
 import { applyPrune, prunePlan, STALE_DAYS } from '../lib/prune.mjs';
@@ -200,7 +212,14 @@ function announceAltis( altis, missing ) {
 async function startSite( site ) {
 	log( `\n${ site.slug } → https://${ site.host }` );
 
-	ensureDatabase( site.slug );
+	if ( site.override ) {
+		log(
+			`  WordPress ${ site.override } on this machine only (configured: ${ site.configured }). ` +
+				`To go back: happyprime-env core switch --reset ${ site.slug }`
+		);
+	}
+
+	ensureDatabase( site.database );
 
 	// Bind-mounted, and every client repo gitignores it. A checked-in core
 	// brings its own.
@@ -387,7 +406,7 @@ async function start( names ) {
 		return;
 	}
 
-	const selected = select( config.sites, names );
+	const selected = select( config.sites, names ).map( withOverride );
 
 	await ensureServices( { hosts: selected.flatMap( ( site ) => site.hosts ), log } );
 
@@ -460,15 +479,17 @@ async function destroy( names ) {
 		}
 
 		if ( isRunning( MYSQL_CONTAINER ) ) {
-			capture( 'docker', [
-				'exec',
-				MYSQL_CONTAINER,
-				'mariadb',
-				`-u${ MYSQL_USER }`,
-				`-p${ MYSQL_PASSWORD }`,
-				'-e',
-				`DROP DATABASE IF EXISTS \`${ site.slug }\``,
-			] );
+			for ( const database of [ site.database, ...copyDatabases( site.slug ) ] ) {
+				capture( 'docker', [
+					'exec',
+					MYSQL_CONTAINER,
+					'mariadb',
+					`-u${ MYSQL_USER }`,
+					`-p${ MYSQL_PASSWORD }`,
+					'-e',
+					`DROP DATABASE IF EXISTS \`${ database }\``,
+				] );
+			}
 		}
 
 		fs.rmSync( siteDir( site.slug ), { recursive: true, force: true } );
@@ -492,7 +513,9 @@ async function reset( args ) {
 	const config = loadConfig();
 	refuseAltis( config, 'reset' );
 
-	const selected = select( config.sites, names );
+	// A switched site resets the copy it runs against. The configured
+	// version's database is left alone, as a switch leaves it.
+	const selected = select( config.sites, names ).map( withOverride );
 
 	// A checked-in core's database is usually an import that took real effort
 	// to get, and a multisite one can't be reinstalled at all.
@@ -508,7 +531,11 @@ async function reset( args ) {
 	// Dropping databases is the one thing here that loses work and can't be
 	// undone, so confirm it — unless `--yes` already stood in for the answer.
 	if ( ! assumeYes ) {
-		const which = selected.map( ( site ) => site.slug ).join( ', ' );
+		const which = selected
+			.map( ( site ) =>
+				site.override ? `${ site.slug } (the ${ site.override } copy, ${ site.database })` : site.slug
+			)
+			.join( ', ' );
 		const ok = await confirm(
 			`Drop the database and reinstall WordPress for ${ which }? This deletes all data.`
 		);
@@ -538,7 +565,7 @@ async function reset( args ) {
 			`-u${ MYSQL_USER }`,
 			`-p${ MYSQL_PASSWORD }`,
 			'-e',
-			`DROP DATABASE IF EXISTS \`${ site.slug }\``,
+			`DROP DATABASE IF EXISTS \`${ site.database }\``,
 		] );
 
 		await startSite( site );
@@ -646,6 +673,79 @@ async function cli( args ) {
 	process.exit( code );
 }
 
+/**
+ * Picks the one site a command acts on.
+ *
+ * @param {Object[]} sites Resolved sites.
+ * @param {string[]} names Slugs given, at most one.
+ * @return {Object} Selected site.
+ */
+function one( sites, names ) {
+	if ( names.length > 1 ) {
+		fail( `Name one site, not ${ names.join( ', ' ) }.` );
+	}
+
+	if ( ! names.length ) {
+		if ( sites.length !== 1 ) {
+			fail( `This project has several sites. Name one: ${ sites.map( ( s ) => s.slug ).join( ', ' ) }` );
+		}
+		return sites[ 0 ];
+	}
+
+	return select( sites, names )[ 0 ];
+}
+
+/**
+ * happyprime-env core …
+ *
+ * @param {string[]} args Subcommand, flags, and at most one site slug last.
+ */
+async function core( args ) {
+	const config = loadConfig();
+	refuseAltis( config, 'core' );
+
+	const flags = args.filter( ( arg ) => arg.startsWith( '-' ) );
+	const [ subcommand, ...rest ] = args.filter( ( arg ) => ! arg.startsWith( '-' ) );
+
+	if ( subcommand !== 'switch' && flags.length ) {
+		fail( `Unknown option ${ flags[ 0 ] }.` );
+	}
+
+	if ( subcommand === 'refresh' ) {
+		const site = one( config.sites, rest );
+		await ensureServices( { hosts: site.hosts, log } );
+		await refreshCore( site, { log } );
+		return;
+	}
+
+	if ( subcommand === 'switch' ) {
+		const unknown = flags.filter( ( flag ) => ! [ '--previous', '--reset', '--fresh' ].includes( flag ) );
+		if ( unknown.length ) {
+			fail( `Unknown option ${ unknown[ 0 ] }.` );
+		}
+
+		const back = flags.filter( ( flag ) => flag === '--previous' || flag === '--reset' );
+		if ( back.length > 1 ) {
+			fail( 'Use --previous or --reset, not both.' );
+		}
+		if ( back.length && flags.includes( '--fresh' ) ) {
+			fail( '--fresh makes a new copy, so it goes with a version, not --previous or --reset.' );
+		}
+
+		const request = back[ 0 ] ?? rest.shift();
+		if ( ! request ) {
+			fail( 'Usage: happyprime-env core switch <version|--previous|--reset> [site]' );
+		}
+
+		const site = one( config.sites, rest );
+		await ensureServices( { hosts: site.hosts, log } );
+		await switchCore( site, request, { fresh: flags.includes( '--fresh' ), log } );
+		return;
+	}
+
+	coreStatus( select( config.sites, subcommand ? [ subcommand, ...rest ] : [] ), log );
+}
+
 const [ command, ...args ] = process.argv.slice( 2 );
 
 // `cert` only shells out to mkcert, so it works with Docker stopped — which is
@@ -684,6 +784,9 @@ try {
 			break;
 		case 'cli':
 			await cli( args );
+			break;
+		case 'core':
+			await core( args );
 			break;
 		case 'services':
 			if ( args[ 0 ] === 'stop' ) {
