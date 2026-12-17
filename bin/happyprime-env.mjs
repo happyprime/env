@@ -10,7 +10,9 @@
  *   happyprime-env destroy [site…]  Stop and delete containers, volumes, database
  *   happyprime-env prune [--yes]    Remove site containers stopped 30+ days, and core
  *                                   volumes and images nothing uses ( asks first )
- *   happyprime-env status           What's running
+ *   happyprime-env status           What's running in this repo
+ *   happyprime-env list [--json]    Every site on this machine, stopped or running,
+ *                                   and the checkout that owns it
  *   happyprime-env cli <site> …     Run wp-cli against a site
  *   happyprime-env cert [--only]    Reissue the certificate ( `start` does this for
  *                                   you; --only drops names other projects added )
@@ -18,6 +20,7 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 
@@ -28,6 +31,7 @@ import { siteDir, writeCompose, MYSQL_PASSWORD, MYSQL_USER } from '../lib/compos
 import { capture, dockerAvailable, isRunning, pullDaily, run, waitFor } from '../lib/docker.mjs';
 import { machineConfig } from '../lib/machine.mjs';
 import { applyPrune, prunePlan, STALE_DAYS } from '../lib/prune.mjs';
+import { knownSites, recordOwner } from '../lib/registry.mjs';
 import {
 	ensureDatabase,
 	ensureServices,
@@ -35,6 +39,7 @@ import {
 	MAILPIT_CONTAINER,
 	MYSQL_CONTAINER,
 	PROXY_CONTAINER,
+	runningMailHost,
 	stopServices,
 } from '../lib/services.mjs';
 
@@ -194,10 +199,11 @@ function announceAltis( altis, missing ) {
 /**
  * Bring up one site.
  *
- * @param {Object} site Resolved site.
+ * @param {Object} site    Resolved site.
+ * @param {Object} config  Loaded config, for the ownership record.
  * @return {Promise<void>}
  */
-async function startSite( site ) {
+async function startSite( site, config ) {
 	log( `\n${ site.slug } → https://${ site.host }` );
 
 	ensureDatabase( site.slug );
@@ -206,6 +212,17 @@ async function startSite( site ) {
 	// brings its own.
 	if ( ! site.core ) {
 		fs.mkdirSync( path.join( site.root, 'uploads' ), { recursive: true } );
+	}
+
+	// Not refused: a repo being moved looks just like this until its old copy
+	// is gone. But the two checkouts now share a container, a database, and
+	// this compose file, and nothing else would say so.
+	for ( const rival of recordOwner( site, config ) ) {
+		log(
+			`\n  Warning: ${ rival } also declares "${ site.slug }".\n` +
+				`  Both share container hp-site-${ site.slug } and database ${ site.slug }; this start takes them over.\n` +
+				'  Rename the site in one of them to keep them apart.\n'
+		);
 	}
 
 	writeCompose( site );
@@ -392,7 +409,7 @@ async function start( names ) {
 	await ensureServices( { hosts: selected.flatMap( ( site ) => site.hosts ), log } );
 
 	for ( const site of selected ) {
-		await startSite( site );
+		await startSite( site, config );
 	}
 
 	announce( selected );
@@ -541,7 +558,7 @@ async function reset( args ) {
 			`DROP DATABASE IF EXISTS \`${ site.slug }\``,
 		] );
 
-		await startSite( site );
+		await startSite( site, config );
 	}
 
 	announce( selected );
@@ -622,6 +639,82 @@ function status() {
 }
 
 /**
+ * happyprime-env list
+ *
+ * Reads the state directory and, when Docker answers, container state. It
+ * starts nothing and writes nothing, so it answers with Docker down.
+ *
+ * @param {string[]} args Optionally `--json`.
+ */
+function list( args ) {
+	const docker = dockerAvailable();
+	const sites = knownSites( { docker } );
+
+	// The running Mailpit's own route is the answer. Without one, show where
+	// the next start would put it: from this project, or else the site most
+	// recently started.
+	let inbox = docker ? runningMailHost() : null;
+	const running = Boolean( inbox );
+	if ( ! inbox ) {
+		const latest = sites
+			.filter( ( site ) => site.updatedAt && site.hosts.length )
+			.sort( ( a, b ) => b.updatedAt.localeCompare( a.updatedAt ) )[ 0 ];
+		const hosts = projectHosts();
+		try {
+			inbox = mailHostFor( hosts.length ? hosts : latest?.hosts ?? [] );
+		} catch {
+			// An unreadable machine config; doctor says why.
+		}
+	}
+
+	if ( args.includes( '--json' ) ) {
+		log( JSON.stringify( { docker, inbox: inbox ? { url: `https://${ inbox }`, running } : null, sites }, null, 2 ) );
+		return;
+	}
+
+	if ( inbox ) {
+		log( `Inbox: https://${ inbox }${ running ? '' : '  (Mailpit not running)' }` );
+	}
+	if ( ! docker ) {
+		log( 'Docker is not answering, so container state is unknown.' );
+	}
+
+	if ( ! sites.length ) {
+		log( 'No sites on this machine yet.' );
+		return;
+	}
+
+	const home = os.homedir();
+	const rows = sites.map( ( site ) => [
+		site.slug,
+		site.url ?? '-',
+		site.project ? site.project.replace( home, '~' ) : '-',
+		site.database,
+		site.state,
+		site.flags.join( ', ' ),
+	] );
+	const header = [ 'SLUG', 'URL', 'PROJECT', 'DATABASE', 'STATE', 'FLAGS' ];
+	const widths = header.map( ( title, i ) => Math.max( title.length, ...rows.map( ( row ) => row[ i ].length ) ) );
+
+	log( '' );
+	for ( const row of [ header, ...rows ] ) {
+		log( row.map( ( cell, i ) => cell.padEnd( widths[ i ] ) ).join( '  ' ).trimEnd() );
+	}
+
+	const claimed = sites.filter( ( site ) => site.claims.length );
+	if ( claimed.length ) {
+		log( '\nClaimed by more than one config:' );
+		for ( const site of claimed ) {
+			log( `  ${ site.slug }: ${ site.claims.map( ( file ) => file.replace( home, '~' ) ).join( ', ' ) }` );
+		}
+	}
+
+	if ( sites.some( ( site ) => site.flags.includes( 'inferred' ) ) ) {
+		log( '\n"inferred": no ownership record yet, so the project is read from the compose file\'s mounts. The next `start` records it.' );
+	}
+}
+
+/**
  * happyprime-env cli <site> …
  *
  * @param {string[]} args Site slug followed by wp-cli arguments.
@@ -650,8 +743,9 @@ const [ command, ...args ] = process.argv.slice( 2 );
 
 // `cert` only shells out to mkcert, so it works with Docker stopped — which is
 // worth keeping, since a broken certificate is a plausible reason to be here
-// before anything is running.
-if ( command !== 'cert' && ! dockerAvailable() ) {
+// before anything is running. `list` is how you find a stopped site, so it
+// answers either way.
+if ( ! [ 'cert', 'list' ].includes( command ) && ! dockerAvailable() ) {
 	fail( 'Docker is not running.' );
 }
 
@@ -681,6 +775,9 @@ try {
 			break;
 		case 'status':
 			status();
+			break;
+		case 'list':
+			list( args );
 			break;
 		case 'cli':
 			await cli( args );

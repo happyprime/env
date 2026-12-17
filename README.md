@@ -428,7 +428,8 @@ rather than any project. It's optional, and most people never write one.
 | `happyprime-env reset [site…]`   | Drop the database and reinstall WordPress fresh (asks first; `--yes` skips; a `core` site needs `--force`) |
 | `happyprime-env destroy [site…]` | Remove containers, volumes, and the database |
 | `happyprime-env prune [--yes]`   | Remove what old sites and versions left behind (asks first; see below) |
-| `happyprime-env status`          | What's running |
+| `happyprime-env status`          | What's running in this repo |
+| `happyprime-env list [--json]`   | Every site on this machine, stopped or running, and its checkout |
 | `happyprime-env cli <site> …`    | Run wp-cli, e.g. `happyprime-env cli blog plugin list` |
 | `happyprime-env cert [--only]`   | Reissue the certificate (`start` does this for you) |
 | `happyprime-env services stop`   | Stop the shared proxy, MariaDB, and Mailpit |
